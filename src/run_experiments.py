@@ -1,13 +1,12 @@
 ﻿"""Run models x questions x repetitions and log everything to results/."""
 import argparse
-import hashlib
 import json
 from datetime import datetime
 import pandas as pd
 from dotenv import load_dotenv
 
 from agent import run_agent
-from evaluate import _rows, score_final_answer
+from evaluate import extract_json_array, score_final_answer, sig
 from models import MODELS
 
 load_dotenv()
@@ -25,13 +24,6 @@ def final_query(rec):
         if s["cypher"] and "error" not in s["result"]:
             return s["cypher"]
     return None
-
-
-def sig(rows, ordered):
-    items = [repr(t) for t in _rows(rows)]
-    if not ordered:
-        items.sort()
-    return hashlib.sha1("|".join(items).encode()).hexdigest()[:12]
 
 
 def exception_details(exc):
@@ -57,15 +49,30 @@ def summarize(records):
                   f"{len(runs) - len(successful)} infrastructure errors")
             if successful.empty:
                 continue
-            print(f"    final answer exact: {successful['exact'].mean():.2f}   "
+            strict_ok = successful["strict_ok"] if "strict_ok" in successful else successful["exact"]
+            strict_exact = (
+                successful["exact"].fillna(False).astype(bool)
+                & strict_ok.fillna(False).astype(bool)
+            ).mean()
+            print(f"    final answer exact: {successful['exact'].mean():.2f} "
+                  f"(old-format-strict: {strict_exact:.2f})   "
                   f"final answer F1: {successful['f1'].mean():.2f}")
             print(f"    mean steps     : {successful['n_steps'].mean():.1f}   "
                   f"mean tokens: {successful['tokens'].mean():.0f}")
             print(f"    exact by level : "
                   f"{successful.groupby('level')['exact'].mean().round(2).to_dict()}")
-            if "answer_parse_error" in successful:
-                invalid = successful["answer_parse_error"].notna().mean()
-                print(f"    invalid final JSON: {invalid:.0%} of runs")
+            if "format_kind" in successful:
+                format_kinds = successful["format_kind"].fillna("none")
+            else:
+                answers = successful.get(
+                    "final_answer", pd.Series(None, index=successful.index)
+                )
+                format_kinds = answers.apply(lambda answer: extract_json_array(answer)[1])
+            format_counts = format_kinds.value_counts()
+            print("    format_kind: " + ", ".join(
+                f"{kind}={format_counts.get(kind, 0)}"
+                for kind in ("clean", "fenced", "extracted", "none")
+            ))
             validation_failures = sum(
                 step.get("validation", {}).get("ok") is False
                 for record in successful.to_dict("records")
