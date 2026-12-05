@@ -1,6 +1,7 @@
 ﻿"""Run models x questions x repetitions and log everything to results/."""
 import argparse
 import json
+import os
 from datetime import datetime
 import pandas as pd
 from dotenv import load_dotenv
@@ -8,6 +9,7 @@ from dotenv import load_dotenv
 from agent import run_agent
 from evaluate import extract_json_array, score_final_answer, sig
 from models import MODELS
+from prompt import SYSTEM_PROMPT
 
 load_dotenv()
 
@@ -73,6 +75,8 @@ def summarize(records):
                 f"{kind}={format_counts.get(kind, 0)}"
                 for kind in ("clean", "fenced", "extracted", "none")
             ))
+            if "format_repairs" in successful:
+                print(f"    format reminders: {int(successful['format_repairs'].fillna(0).sum())}")
             validation_failures = sum(
                 step.get("validation", {}).get("ok") is False
                 for record in successful.to_dict("records")
@@ -88,8 +92,7 @@ def summarize(records):
                       f"identical Cypher text in {same_cy:.0%}")
 
 
-def load_t2css_prompts(questions):
-    path = "data/t2css_context.jsonl"
+def load_t2css_prompts(questions, path="data/t2css_context.jsonl", variant="s4_filtered"):
     contexts = {}
     with open(path, encoding="utf-8") as file:
         for line in file:
@@ -104,11 +107,47 @@ def load_t2css_prompts(questions):
                 f"T2CSS context for {question['id']} is missing or stale. "
                 "Regenerate it with `uv run python src/t2css.py`."
             )
-        prompt = context.get("system_prompts", {}).get("s4_filtered")
-        if not isinstance(prompt, str) or not prompt:
-            raise ValueError(f"T2CSS filtered prompt missing for {question['id']} in {path}.")
+        prompt = context.get("system_prompts", {}).get(variant)
+        if not isinstance(prompt, str) or not prompt.startswith(SYSTEM_PROMPT):
+            raise ValueError(f"T2CSS prompt {variant} for {question['id']} is not in {path}, "
+                             "or the file was built from an old system prompt.")
         prompts[question["id"]] = prompt
-    return prompts
+    # k only changes the s4_filtered prompt
+    k = next(iter(contexts.values()))["k"] if variant == "s4_filtered" else None
+    return prompts, k
+
+
+def run_key(rec):
+    return (rec["condition"], rec["model"], rec.get("t2css_variant"), rec.get("t2css_k"),
+            rec["qid"], rec["rep"])
+
+
+def logged_runs(path):
+    """Scored runs already in the log without an infra error, so a restart can skip them."""
+    if not os.path.exists(path):
+        return set()
+    with open(path, "rb") as file:
+        data = file.read()
+    if data and not data.endswith(b"\n"):  # last record cut off when the process was killed
+        with open(path, "r+b") as file:
+            file.truncate(data.rfind(b"\n") + 1)
+        print(f"{path}: removed the last line, it was cut off when the run stopped")
+    done = set()
+    for number, line in enumerate(data.split(b"\n")[:-1], 1):
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+        except ValueError:
+            raise SystemExit(f"{path}, line {number}: not valid JSON; fix or remove that line")
+        if (not isinstance(rec, dict) or not {"condition", "model", "qid", "rep"} <= rec.keys()
+                or (str(rec["condition"]).startswith("t2css") and "t2css_variant" not in rec)):
+            raise SystemExit(f"{path}, line {number}: not a record of this runner, or a log from "
+                             "before Milestone 5; do not append new runs to it")
+        # same rule as src/check_complete.py
+        if not rec.get("infra_error") and rec.get("exact") is not None:
+            done.add(run_key(rec))
+    return done
 
 
 def main():
@@ -119,6 +158,14 @@ def main():
     ap.add_argument("--max-steps", type=int, default=6)
     ap.add_argument("--conditions", default="baseline",
                     help="comma-separated conditions: " + ", ".join(CONDITIONS))
+    ap.add_argument("--t2css-file", default="data/t2css_context.jsonl",
+                    help="prompts written by src/t2css.py (use --k there for another top-k)")
+    ap.add_argument("--t2css-variant", default="s4_filtered",
+                    help="prompt variant from the T2CSS file: s1_question_only, s2_rules, "
+                         "s3_schema, s4_schema_rules, s4_filtered")
+    ap.add_argument("--out", default="",
+                    help="append to this log and skip runs already in it; run the same command "
+                         "again to resume. Runs with an infra error are redone")
     args = ap.parse_args()
 
     condition_names = [name.strip() for name in args.conditions.split(",")]
@@ -143,15 +190,18 @@ def main():
         questions = [q for q in questions if q["id"] in keep]
     if not questions:
         ap.error("no questions selected")
-    t2css_prompts = (
-        load_t2css_prompts(questions)
+    t2css_prompts, t2css_k = (
+        load_t2css_prompts(questions, args.t2css_file, args.t2css_variant)
         if any(CONDITIONS[name]["t2css"] for name in condition_names)
-        else {}
+        else ({}, None)
     )
 
-    out = f"results/pilot_{datetime.now():%Y%m%d_%H%M%S}.jsonl"
+    out = args.out or f"results/pilot_{datetime.now():%Y%m%d_%H%M%S}.jsonl"
+    done = logged_runs(out) if args.out else set()
+    if done:
+        print(f"{len(done)} runs already in {out}; skipping them")
     records, stop = [], False
-    with open(out, "w", encoding="utf-8") as f:
+    with open(out, "a" if args.out else "w", encoding="utf-8") as f:
         for condition_name in condition_names:
             condition = CONDITIONS[condition_name]
             for mname in model_names:
@@ -163,6 +213,11 @@ def main():
                                "model_id": cfg["model"], "qid": q["id"],
                                "level": q["level"], "rep": rep,
                                "time": datetime.now().isoformat()}
+                        if condition["t2css"]:
+                            rec["t2css_variant"] = args.t2css_variant
+                            rec["t2css_k"] = t2css_k
+                        if run_key(rec) in done:
+                            continue
                         try:
                             rec.update(run_agent(
                                 cfg, q["question"], args.max_steps,
@@ -170,6 +225,10 @@ def main():
                                 if condition["t2css"] else None,
                                 cygnet_validation=condition["cygnet"],
                             ))
+                            # db.py raises when Hetionet is down so the run is not scored, but the
+                            # MCP server hands that error to the model as a normal tool error
+                            if "Neo4j server unreachable" in json.dumps(rec["steps"], default=str):
+                                raise ConnectionError("Hetionet was unreachable during this run")
                             rec["final_cypher"] = final_query(rec)
                             answer_rows, metrics = score_final_answer(
                                 rec.get("final_answer"), q["gold_result"], q["ordered"], q["trap"]

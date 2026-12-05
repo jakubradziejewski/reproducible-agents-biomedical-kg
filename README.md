@@ -84,7 +84,15 @@ uv run python src/run_experiments.py --models qwen3.8-27b --reps 3
 | `--models a,b` | Keys from `src/models.py` |
 | `--only q01,q03` | Run only these questions |
 | `--reps N` | Repeat each question N times (repeatability) |
-| `--max-steps N` | Max model response turns per run (default 6); a turn may issue multiple tool calls |
+| `--max-steps N` | Max model response turns per run (default 6); a turn may issue multiple tool calls. If the final answer is not a bare JSON array, the model gets one extra turn only to fix its form |
+| `--conditions a,b` | `baseline`, `t2css`, `cygnet`, `t2css_cygnet` (default `baseline`) |
+| `--t2css-file PATH` | T2CSS prompts written by `src/t2css.py` (default `data/t2css_context.jsonl`; `--k N --out PATH` there for another top-k) |
+| `--t2css-variant NAME` | Prompt variant from that file: `s1_question_only`, `s2_rules`, `s3_schema`, `s4_schema_rules`, `s4_filtered` (default) |
+| `--out PATH` | Append to this log instead of a new `results/pilot_*.jsonl`, skipping runs already in it; after an interruption run the same command again. Runs with an infra error are redone. A run during which Hetionet was unreachable is always logged as an infra error |
+
+`uv run python src/check_complete.py LOG --reps N` (same `--models`, `--conditions`, `--only`,
+`--t2css-*` options; default: the 4 x 4 x 5 x 10 rerun) lists missing, duplicated and failed runs,
+prints the command that fills the gaps, and exits with 0 only when the log is complete.
 
 The agent is instructed to return its final answer as a JSON array of row objects.
 Experiment accuracy is calculated from that final answer, not by selecting the best
