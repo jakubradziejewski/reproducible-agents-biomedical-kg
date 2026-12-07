@@ -1,0 +1,8 @@
+category,qwen3.8-27b,mimo-v2.6-flash-mopd,glm-5.3-flash,qwen3-vl-235b,claude-fable-5-2,claude-haiku,claude-opus,claude-sonnet,all
+1a,22,8,7,0,0,0,0,0,37
+2a,0,0,0,0,0,4,0,0,4
+3a,0,0,0,40,0,0,0,0,40
+3b,0,0,0,20,0,0,0,0,20
+4,0,0,0,0,0,0,1,0,1
+3c/3d/5,2,0,6,40,0,2,1,0,51
+recovered (exact runs),8,10,25,50,1,10,0,0,104
