@@ -2,6 +2,7 @@
 
 Run from the repo root to write the prompts for all questions:  uv run src/t2css.py
 """
+import argparse
 import json
 import re
 from functools import lru_cache
@@ -159,10 +160,17 @@ def build_context(qid, question, schema, rules, k=6, rule_k=3):
 
 
 if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--k", type=int, default=6, help="how many triples the filtered prompt keeps")
+    ap.add_argument("--out", default="data/t2css_context.jsonl")
+    args = ap.parse_args()
+
     schema, rules = load_schema(), load_rules()
+    if not 1 <= args.k <= len(schema["triples"]):
+        ap.error(f"--k must be between 1 and {len(schema['triples'])}")
     questions = [json.loads(line) for line in open("data/questions.jsonl", encoding="utf-8")]
-    with open("data/t2css_context.jsonl", "w", encoding="utf-8") as f:
+    with open(args.out, "w", encoding="utf-8") as f:
         for q in questions:
-            context = build_context(q["id"], q["question"], schema, rules)
+            context = build_context(q["id"], q["question"], schema, rules, k=args.k)
             f.write(json.dumps(context, ensure_ascii=False) + "\n")
-    print(f"{len(questions)} questions -> data/t2css_context.jsonl")
+    print(f"{len(questions)} questions, k={args.k} -> {args.out}")

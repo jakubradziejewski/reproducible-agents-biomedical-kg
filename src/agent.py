@@ -10,7 +10,8 @@ from openai import BadRequestError, OpenAI
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
-from prompt import SYSTEM_PROMPT
+from evaluate import extract_json_array
+from prompt import FORMAT_REMINDER, SYSTEM_PROMPT
 
 
 def make_client(cfg):
@@ -57,7 +58,7 @@ async def _run_agent(cfg, question, max_steps, temperature, seed, system_prompt,
                 {"role": "user", "content": question}]
     rec = {
         "steps": [], "final_answer": None, "tokens": 0, "seed_used": None,
-        "model_turns": 0, "turn_usage": [],
+        "model_turns": 0, "turn_usage": [], "format_repairs": 0,
     }
     t0 = time.time()
     server_path = Path(__file__).with_name("mcp_server.py")
@@ -71,7 +72,8 @@ async def _run_agent(cfg, question, max_steps, temperature, seed, system_prompt,
             await session.initialize()
             available_tools = (await session.list_tools()).tools
             tools = _tool_definitions(available_tools)
-            for _ in range(max_steps):
+            # The format reminder below gets one extra turn on top of max_steps.
+            while rec["model_turns"] < max_steps + rec["format_repairs"]:
                 rec["model_turns"] += 1
                 resp, used = await asyncio.to_thread(
                     _chat, client, cfg, messages, temperature, seed, tools
@@ -96,9 +98,26 @@ async def _run_agent(cfg, question, max_steps, temperature, seed, system_prompt,
                     tc.function.name for tc in (msg.tool_calls or [])
                 ]
                 rec["turn_usage"].append(turn_usage)
+                if rec["format_repairs"]:
+                    # The reminder may change only the form, never the content of the answer:
+                    # use the reply only if it is a bare JSON array with the same rows as the
+                    # earlier answer (or the earlier answer had no array). Tool calls are not run.
+                    rows, kind = extract_json_array(msg.content)
+                    before = extract_json_array(rec["answer_before_repair"])[0]
+                    if not msg.tool_calls and kind == "clean" and (before is None or rows == before):
+                        rec["final_answer"] = msg.content
+                    break
                 if not msg.tool_calls:
                     rec["final_answer"] = msg.content
                     rec["stop_reason"] = "final_answer" if msg.content is not None else "empty_model_response"
+                    # The answer should be a bare JSON array. If it is not, ask once
+                    # for the same answer without fences or notes.
+                    if msg.content and extract_json_array(msg.content)[1] != "clean":
+                        rec["format_repairs"] = 1
+                        rec["answer_before_repair"] = msg.content
+                        messages.append({"role": "assistant", "content": msg.content})
+                        messages.append({"role": "user", "content": FORMAT_REMINDER})
+                        continue
                     break
                 messages.append({
                     "role": "assistant", "content": msg.content or "",

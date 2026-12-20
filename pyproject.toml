@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.28.1",
+    "matplotlib>=3.11.2",
     "mcp>=1.26,<2",
     "model2vec>=0.10.0",
     "openai>=3.37.0",
@@ -15,4 +16,10 @@ dependencies = [
 dev = [
     "ipykernel>=7.4.0",
     "jupyterlab>=4.6.6",
+    "pytest>=9.2.0",
 ]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+markers = ["slow: contacts Hetionet; skipped when it is offline"]
