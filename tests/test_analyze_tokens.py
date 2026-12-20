@@ -44,11 +44,9 @@ def test_missing_condition_has_no_dot_and_zero_baseline_does_not_crash(tmp_path)
     assert math.isnan(row(table, "z", "cygnet")["token_change_pct"])
 
 
-def test_written_numbers_are_the_plotted_ones_and_claude_is_flagged(tmp_path):
+def test_written_numbers_are_the_plotted_ones(tmp_path):
     runs = (runs_for("qwen", "baseline", [1000, 1200], [True, False])
-            + runs_for("qwen", "t2css", [900, 1100], [True, True])
-            + runs_for("claude-opus", "baseline", [20000], [True])
-            + runs_for("claude-opus", "cygnet", [30000], [True]))
+            + runs_for("qwen", "t2css", [900, 1100], [True, True]))
     table = token_table(runs)
     bars = plot_tokens(table, tmp_path / "a.png")
     dots = plot_tradeoff(table, tmp_path / "b.png")
@@ -56,13 +54,9 @@ def test_written_numbers_are_the_plotted_ones_and_claude_is_flagged(tmp_path):
         assert bars[(r["model"], r["condition"])] == r["median_tokens"]
     assert dots[("qwen", "t2css")] == (row(table, "qwen", "t2css")["token_change_pct"],
                                        row(table, "qwen", "t2css")["exact_change_pp"])
-    flags = dict(zip(table["model"], table["via_claude_code"]))
-    assert flags == {"qwen": False, "claude-opus": True}
-
-
 def test_main_writes_both_pngs_and_the_csv(tmp_path):
     main(["--out-dir", str(tmp_path)])
     for name in ("tokens_per_run.png", "tokens_vs_accuracy.png", "tokens.csv"):
         assert (tmp_path / name).stat().st_size > 0
     table = pd.read_csv(tmp_path / "tokens.csv")
-    assert len(table) == 32
+    assert len(table) == 16

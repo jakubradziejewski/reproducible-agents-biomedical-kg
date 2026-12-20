@@ -20,7 +20,7 @@ from evaluate import _norm
 
 # The Milestone 5 runs: 8 models x 4 conditions x 5 questions x 10 repetitions. The T2CSS
 # variant logs (m5_t2css_*) belong to the top-k study and are left out on purpose.
-MAIN_LOGS = ["results/m5_rerun.jsonl", "results/claude_m5_*.jsonl"]
+MAIN_LOGS = ["results/m5_rerun.jsonl"]
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LEVEL_COLUMNS = [f"L{lv}" for lv in range(6)]
 OUT_DIR = "results/figures"
@@ -46,10 +46,6 @@ def load_runs(paths=None):
                     continue
                 runs.append(rec)
     return runs
-
-
-def via_claude_code(model):
-    return str(model).startswith("claude")
 
 
 def rows_match(result_rows, answer_rows, ordered=False):
@@ -105,7 +101,6 @@ def distinct_counts(runs):
         sources = [answer_sources(r) for r in group]
         row = {
             "model": model, "condition": condition, "qid": qid,
-            "via_claude_code": via_claude_code(model),
             "n_runs": len(group),
             "n_no_query": sum(q is None for q in queries),
             "n_not_normalised": sum(q is not None and not try_normalise(q, 4)[1] for q in queries),
@@ -130,13 +125,13 @@ def by_model(table):
         out["not_normalised_pct"] = round(100 * part["n_not_normalised"].sum() / out["runs"], 1)
         return out
 
-    rows = [{"model": m, "via_claude_code": via_claude_code(m), **summarise(part)}
+    rows = [{"model": m, **summarise(part)}
             for m, part in table.groupby("model", sort=False)]
-    rows.append({"model": "all", "via_claude_code": None, **summarise(table)})
+    rows.append({"model": "all", **summarise(table)})
     return pd.DataFrame(rows)
 
 
-def example(runs, model="claude-sonnet", qid="q03"):
+def example(runs, model="qwen3.8-27b", qid="q03"):
     """The approach `model` used most often on `qid` (all conditions), with every text it was
     written in, as printed lines."""
     texts = {}

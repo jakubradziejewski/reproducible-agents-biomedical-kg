@@ -10,7 +10,7 @@ import pytest
 from cypher_norm import normalise, try_normalise
 
 LEVELS = (0, 1, 2, 3, 4)
-LOGS = ["results/m5_rerun.jsonl", *sorted(glob.glob("results/claude_m5_*.jsonl"))]
+LOGS = ["results/m5_rerun.jsonl"]
 
 
 def same(a, b, level):

@@ -28,11 +28,9 @@ three questions:
 
 ## Inputs
 
-`results/m5_rerun.jsonl` and `results/claude_m5_*.jsonl`: 8 models x 4 conditions x 5 questions
-x 10 repetitions = 1,600 runs. The T2CSS variant logs (`m5_t2css_k10/k24/s4_schema_rules`) are
-left out: they belong to the top-k study, and mixing them in would put two configurations under
-one condition name. Claude runs went through Claude Code (cached prompt tokens, a different
-agent loop), so wherever tokens are compared they are shown separately or marked.
+`results/m5_rerun.jsonl`: 4 models x 4 conditions x 5 questions x 10 repetitions = 800 runs.
+The T2CSS variant logs (`m5_t2css_k10/k24/s4_schema_rules`) are left out: they belong to the
+top-k study, and mixing them in would put two configurations under one condition name.
 
 ## Approaches considered
 
@@ -115,7 +113,6 @@ Another tag cuts across these: "recovered", a run that hit a Cypher error and st
 Two plots, saved as PNG in `results/figures/`:
 
 1. **Tokens per run:** grouped bars, x = model, one bar per condition, y = median total tokens.
-   Claude Code models are separated by a gap and labelled "via Claude Code".
 2. **Does spending more help?** One dot per (model, method), x = % change in median tokens vs.
    that model's baseline, y = change in exact rate (percentage points), colour = method, quadrant
    lines at 0. Up-left is cheaper and better; down-right is costlier and worse. Comparing only
@@ -188,7 +185,7 @@ Checks on all logged queries:
 - Made-up data gives the expected median per model x condition.
 - Exact rate 0.90 -> 0.96 is +6 points; tokens 1,000 -> 1,500 is +50%.
 - A model without one condition has no dot for it; a baseline of 0 tokens does not crash.
-- The numbers in `tokens.csv` are the plotted ones; Claude rows are flagged.
+- The numbers in `tokens.csv` are the plotted ones.
 - Both PNG files are written (no checks on the image itself).
 
 ## Left to the builder

@@ -1,8 +1,6 @@
 """Do T2CSS and CYGNET cost more tokens, and does spending more buy accuracy?
 
 1. tokens_per_run.png    median total tokens per run, model x condition (grouped bars);
-                         Claude models ran through Claude Code (cached prompt tokens, another
-                         agent loop) and stand apart, labelled "via Claude Code"
 2. tokens_vs_accuracy.png  one dot per (model, method): x = % change in median tokens against
                          that model's baseline, y = change in exact rate (percentage points).
                          Only within a model, so tokenizers are never compared.
@@ -19,7 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from analyze_repeatability import ROOT, load_runs, via_claude_code  # noqa: E402
+from analyze_repeatability import ROOT, load_runs  # noqa: E402
 
 OUT_DIR = os.path.join(ROOT, "results", "figures")
 CONDITIONS = ["baseline", "t2css", "cygnet", "t2css_cygnet"]
@@ -47,8 +45,6 @@ def token_table(runs):
     table["_m"] = table["model"].map({m: i for i, m in enumerate(models)})
     table["_c"] = table["condition"].map(order).fillna(len(order))
     table = table.sort_values(["_m", "_c"]).drop(columns=["_m", "_c"]).reset_index(drop=True)
-    table.insert(2, "via_claude_code", table["model"].map(via_claude_code))
-
     base = table[table["condition"] == "baseline"].set_index("model")
     changes_pct, changes_pp = [], []
     for _, r in table.iterrows():
@@ -78,11 +74,7 @@ def _style(ax):
 def plot_tokens(table, path):
     """Grouped bars; returns {(model, condition): bar height}."""
     models = list(dict.fromkeys(table["model"]))
-    api = [m for m in models if not via_claude_code(m)]
-    claude = [m for m in models if via_claude_code(m)]
-    gap = 0.8 if api and claude else 0
-    x_of = {m: i for i, m in enumerate(api)}
-    x_of.update({m: len(api) + gap + i for i, m in enumerate(claude)})
+    x_of = {m: i for i, m in enumerate(models)}
 
     width = 0.2
     fig, ax = plt.subplots(figsize=(12, 5.2), dpi=150)
@@ -96,16 +88,9 @@ def plot_tokens(table, path):
                label=LABELS[condition], edgecolor="white", linewidth=0.5)
         for m, h in zip(part["model"], part["median_tokens"]):
             heights[(m, condition)] = h
-    ax.set_xticks([x_of[m] for m in models], [m.replace("claude-", "") if via_claude_code(m) else m
-                                              for m in models], rotation=20, ha="right")
+    ax.set_xticks([x_of[m] for m in models], models, rotation=20, ha="right")
     ax.set_ylabel("median total tokens per run", color=TEXT)
     ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}"))
-    if claude:
-        left, right = min(x_of[m] for m in claude) - 0.5, max(x_of[m] for m in claude) + 0.5
-        ax.annotate("Claude, via Claude Code (cached prompt tokens, own agent loop)",
-                    xy=((left + right) / 2, 1.0), xycoords=("data", "axes fraction"),
-                    ha="center", va="bottom", color=MUTED, fontsize=9)
-        ax.axvline(len(api) - 0.5 + gap / 2, color=GRID, linewidth=1.2)
     ax.set_title("Tokens per run, by model and condition", loc="left", color=TEXT, pad=22)
     _style(ax)
     ax.legend(frameon=False, ncol=4, loc="upper left", bbox_to_anchor=(0, 1.0), fontsize=9)
@@ -160,7 +145,7 @@ def plot_tradeoff(table, path):
         for _, r in part.iterrows():
             point = (r["token_change_pct"], r["exact_change_pp"])
             dots[(r["model"], method)] = point
-            name = r["model"].replace("claude-", "") + ("*" if r["via_claude_code"] else "")
+            name = r["model"]
             labels.setdefault((round(point[0], 1), round(point[1], 1)), []).append(name)
     # direct labels only off the zero line; the crowd on it is in tokens.csv
     _place_labels(fig, ax, {p: ", ".join(dict.fromkeys(n)) for p, n in labels.items() if p[1] != 0})
@@ -169,8 +154,6 @@ def plot_tradeoff(table, path):
     ax.text(0.01, 0.99, "cheaper and better", transform=ax.transAxes, va="top", color=MUTED, fontsize=9)
     ax.text(0.99, 0.01, "costlier and worse", transform=ax.transAxes, ha="right", color=MUTED, fontsize=9)
     ax.set_title("Does spending more tokens buy accuracy?", loc="left", color=TEXT)
-    ax.annotate("* via Claude Code", xy=(1, 1.01), xycoords="axes fraction", ha="right",
-                va="bottom", color=MUTED, fontsize=8)
     _style(ax)
     ax.grid(axis="x", color=GRID, linewidth=0.8)
     ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=3, fontsize=9)
