@@ -54,9 +54,10 @@ def test_written_numbers_are_the_plotted_ones(tmp_path):
         assert bars[(r["model"], r["condition"])] == r["median_tokens"]
     assert dots[("qwen", "t2css")] == (row(table, "qwen", "t2css")["token_change_pct"],
                                        row(table, "qwen", "t2css")["exact_change_pp"])
-def test_main_writes_both_pngs_and_the_csv(tmp_path):
+def test_main_writes_png_svg_and_the_csv(tmp_path):
     main(["--out-dir", str(tmp_path)])
-    for name in ("tokens_per_run.png", "tokens_vs_accuracy.png", "tokens.csv"):
+    for name in ("tokens_per_run.png", "tokens_per_run.svg",
+                 "tokens_vs_accuracy.png", "tokens_vs_accuracy.svg", "tokens.csv"):
         assert (tmp_path / name).stat().st_size > 0
     table = pd.read_csv(tmp_path / "tokens.csv")
     assert len(table) == 16

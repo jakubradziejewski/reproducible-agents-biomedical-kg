@@ -5,6 +5,7 @@
                          that model's baseline, y = change in exact rate (percentage points).
                          Only within a model, so tokenizers are never compared.
 3. tokens.csv            the numbers behind both plots
+                         Each plot is exported as PNG and SVG.
 
     uv run python src/analyze_tokens.py
 """
@@ -27,6 +28,12 @@ LABELS = {"baseline": "baseline", "t2css": "T2CSS", "cygnet": "CYGNET", "t2css_c
 # stay apart for colour-blind readers even all together (as in the scatter plot)
 COLORS = {"baseline": "#9c9c9c", "t2css": "#257de0", "cygnet": "#f47230", "t2css_cygnet": "#00b894"}
 MARKERS = {"t2css": "o", "cygnet": "s", "t2css_cygnet": "D"}
+MODEL_LABELS = {
+    "qwen3.8-27b": "Qwen 3.8",
+    "mimo-v2.6-flash-mopd": "MiMo",
+    "glm-5.3-flash": "GLM",
+    "qwen3-vl-235b": "Qwen-VL",
+}
 TEXT, MUTED, GRID = "#191919", "#666666", "#e5e5e5"
 
 
@@ -71,6 +78,13 @@ def _style(ax):
     ax.set_axisbelow(True)
 
 
+def save_plot(fig, path):
+    """Save a plot as PNG and, for vector-report use, SVG."""
+    fig.savefig(path)
+    stem = os.path.splitext(str(path))[0]
+    fig.savefig(f"{stem}.svg")
+
+
 def plot_tokens(table, path):
     """Grouped bars; returns {(model, condition): bar height}."""
     models = list(dict.fromkeys(table["model"]))
@@ -93,9 +107,10 @@ def plot_tokens(table, path):
     ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}"))
     ax.set_title("Tokens per run, by model and condition", loc="left", color=TEXT, pad=22)
     _style(ax)
-    ax.legend(frameon=False, ncol=4, loc="upper left", bbox_to_anchor=(0, 1.0), fontsize=9)
-    fig.tight_layout()
-    fig.savefig(path)
+    ax.legend(frameon=False, loc="upper left", bbox_to_anchor=(1.02, 1.0),
+              fontsize=9, title="condition")
+    fig.subplots_adjust(right=0.78)
+    save_plot(fig, path)
     plt.close(fig)
     return heights
 
@@ -145,23 +160,18 @@ def plot_tradeoff(table, path):
         for _, r in part.iterrows():
             point = (r["token_change_pct"], r["exact_change_pp"])
             dots[(r["model"], method)] = point
-            name = r["model"]
+            name = MODEL_LABELS.get(r["model"], r["model"])
             labels.setdefault((round(point[0], 1), round(point[1], 1)), []).append(name)
     # direct labels only off the zero line; the crowd on it is in tokens.csv
     _place_labels(fig, ax, {p: ", ".join(dict.fromkeys(n)) for p, n in labels.items() if p[1] != 0})
-    ax.set_xlabel("change in median tokens vs. the same model's baseline (%)", color=TEXT)
-    ax.set_ylabel("change in exact rate (percentage points)", color=TEXT)
-    ax.text(0.01, 0.99, "cheaper and better", transform=ax.transAxes, va="top", color=MUTED, fontsize=9)
-    ax.text(0.99, 0.01, "costlier and worse", transform=ax.transAxes, ha="right", color=MUTED, fontsize=9)
-    ax.set_title("Does spending more tokens buy accuracy?", loc="left", color=TEXT)
+    ax.set_xlabel("Median token change from baseline (%)", color=TEXT)
+    ax.set_ylabel("Exact-match change (percentage points)", color=TEXT)
+    ax.set_title("Token use vs. accuracy change", loc="left", color=TEXT)
     _style(ax)
     ax.grid(axis="x", color=GRID, linewidth=0.8)
     ax.legend(frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=3, fontsize=9)
-    ax.annotate("dots on the 0 line: same exact rate as baseline (all models in tokens.csv)",
-                xy=(0.99, 0.5), xycoords="axes fraction", ha="right", va="bottom",
-                color=MUTED, fontsize=7)
     fig.tight_layout()
-    fig.savefig(path)
+    save_plot(fig, path)
     plt.close(fig)
     return dots
 
@@ -178,7 +188,7 @@ def main(argv=None):
     show = table.copy()
     show["exact_rate"] = (100 * show["exact_rate"]).round(1)
     print(show.round(1).to_string(index=False))
-    print(f"\nWrote tokens.csv, tokens_per_run.png and tokens_vs_accuracy.png to {args.out_dir}")
+    print(f"\nWrote tokens.csv and PNG/SVG token plots to {args.out_dir}")
 
 
 if __name__ == "__main__":
